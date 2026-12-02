@@ -53,7 +53,7 @@
           <h3><span>Need Support?</span></h3>
 
           <div class="inside">
-            <p>Need Help? <a href="https://mailmunch.zendesk.com/hc" target="_blank">Contact Support</a></p>
+            <p>Need Help? <a href="https://help.mailmunch.com" target="_blank" rel="noopener noreferrer">Contact Support</a></p>
 
             <div class="video-trigger">
               <p>Watch our quick tour video:</p>

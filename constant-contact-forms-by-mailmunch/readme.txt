@@ -3,7 +3,7 @@ Contributors: mailmunch, lizgannes
 Tags: constant contact, signup forms, newsletter, subscribe, email marketing
 Requires at least: 3.0.1
 Tested up to: 7.0
-Stable tag: 2.1.10
+Stable tag: 2.1.11
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -126,6 +126,9 @@ Why people use Constant Contact
 7. Another Constant Contact connected example from a user site
 
 == Changelog ==
+
+= 2.1.11 - Nov 25, 2026 =
+* Fix: Contact Support now opens the MailMunch help centre (help.mailmunch.com) instead of the old help centre
 
 = 2.1.10 - Nov 22, 2026 =
 * Security: Landing Pages are for administrators only, and wp-admin pages no longer contain the MailMunch login token; links into MailMunch now use a one-use sign-in link
