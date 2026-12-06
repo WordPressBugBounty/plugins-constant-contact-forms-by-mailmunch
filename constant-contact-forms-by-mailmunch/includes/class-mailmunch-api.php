@@ -523,6 +523,21 @@
       delete_option($this->getPrefix(). 'constantcontact_list_id');
     }
     
+    /**
+     * MM-3877: a one-time, 60-second code that opens a MailMunch page in the browser as this user, so
+     * the login token never goes into a browser address. Asked for server to server (token in a header).
+     */
+    function oneTimeSignInCode() {
+      $this->requestType = 'post';
+      $request = $this->ping('/api/v1/auth/exchange_code');
+      $this->requestType = 'get';
+      if (is_wp_error($request) || wp_remote_retrieve_response_code($request) != 200) {
+        return false;
+      }
+      $body = json_decode(wp_remote_retrieve_body($request));
+      return (is_object($body) && !empty($body->code) && is_string($body->code)) ? $body->code : false;
+    }
+
     function ping($path, $options=array(), $useTokenAuth=true) {
       $type = $this->requestType;
       $url = $this->base_url. $path;
@@ -536,10 +551,15 @@
         $url .= '?version='. CONSTANTCONTACT_MAILMUNCH_VERSION;
       }
 
-      if ($useTokenAuth) { $url .= '&token='. $this->getUserToken(); }
+      // MM-3877: the token goes in a header, never in the address (addresses end up in server logs).
+      $headers = $this->headers;
+      if ($useTokenAuth) {
+        $userToken = $this->getUserToken();
+        if (!empty($userToken)) { $headers['Authorization'] = 'Bearer '. $userToken; }
+      }
 
       $args = array(
-        'headers' => $this->headers,
+        'headers' => $headers,
         'timeout' => 120,
       );
 

@@ -382,6 +382,7 @@ class Constantcontact_Mailmunch_Admin {
 	/**
 	 * MM-3766: the Connect button used to carry the MailMunch token in the page. It now points here; this
 	 * forwards the pop-up to the same MailMunch address as before, so the sign-in flow is unchanged.
+	 * MM-3877: with a one-time code instead of the token.
 	 */
 	public function connect_redirect() {
 		if ( ! current_user_can( 'manage_options' ) ) {
@@ -390,7 +391,12 @@ class Constantcontact_Mailmunch_Admin {
 		check_admin_referer( CONSTANTCONTACT_MAILMUNCH_PREFIX . '_connect' );
 		$this->initiate_api();
 		nocache_headers();
-		wp_redirect( CONSTANTCONTACT_MAILMUNCH_HOME_URL . '/wordpress/integrations/constantcontact/new?token=' . rawurlencode( $this->mailmunch_api->getUserToken() ) );
+		// MM-3877: a one-time code, not the login token, goes into the pop-up's address.
+		$code = $this->mailmunch_api->oneTimeSignInCode();
+		if ( empty( $code ) ) {
+			wp_die( esc_html__( 'Could not reach MailMunch. Please close this window and try again.' ), 502 );
+		}
+		wp_redirect( CONSTANTCONTACT_MAILMUNCH_HOME_URL . '/wordpress/integrations/constantcontact/new?otc=' . rawurlencode( $code ) );
 		exit;
 	}
 
