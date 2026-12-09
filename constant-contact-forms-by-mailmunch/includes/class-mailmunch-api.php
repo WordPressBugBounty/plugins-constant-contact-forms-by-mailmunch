@@ -402,6 +402,69 @@
     }
 
     /**
+     * MM-3892: what MailMunch kept after the Constant Contact sign-in pop-up (10 minutes, handed out once):
+     * array('integration_id' => int, 'site_id' => int) for a Constant Contact v3 connection (the tokens stay in MailMunch),
+     * array('access_token' => string) for the older v2 sign-in, null when there is nothing yet, or a WP_Error
+     * ('mailmunch_unauthorized' when this site has no working MailMunch login, 'mailmunch_unavailable' otherwise).
+     * Called every few seconds, so on purpose it doesn't go through ping(): no new guest user or site is ever made
+     * here, and a 401 doesn't sign the site out of MailMunch.
+     */
+    static function fetchConstantContactConnection() {
+      $userToken = get_option(CONSTANTCONTACT_MAILMUNCH_PREFIX. '_user_token');
+      if (empty($userToken)) { return new WP_Error('mailmunch_unauthorized', 'Not signed in to MailMunch.'); }
+
+      $url = CONSTANTCONTACT_MAILMUNCH_URL_SECURED. '/wordpress/integrations/constantcontact/oauth_token?version='. rawurlencode(CONSTANTCONTACT_MAILMUNCH_VERSION);
+      $response = wp_remote_get($url, array('headers' => array('Accept' => 'application/json', 'Authorization' => 'Bearer '. $userToken), 'timeout' => 10));
+      if (is_wp_error($response)) { return new WP_Error('mailmunch_unavailable', $response->get_error_message()); }
+
+      $code = (int) wp_remote_retrieve_response_code($response);
+      if ($code === 401) { return new WP_Error('mailmunch_unauthorized', 'MailMunch sign-in expired.'); }
+      $body = json_decode(wp_remote_retrieve_body($response));
+      if ($code !== 200 || !is_object($body)) { return new WP_Error('mailmunch_unavailable', 'MailMunch did not answer.'); }
+
+      if (isset($body->integration_id) && absint($body->integration_id) > 0) {
+        return array('integration_id' => absint($body->integration_id), 'site_id' => isset($body->site_id) ? absint($body->site_id) : 0);
+      }
+      return (isset($body->access_token) && is_string($body->access_token) && $body->access_token !== '') ? array('access_token' => $body->access_token) : null;
+    }
+
+    /**
+     * MM-3892: the lists of this site's Constant Contact v3 connection, read through MailMunch (which holds and refreshes
+     * the tokens). Returns array(array('id' => ..., 'name' => ...)) or a WP_Error.
+     */
+    function constantContactV3Lists($integrationId) {
+      $this->requestType = 'get';
+      $request = $this->ping('/wordpress/integrations/constantcontact/lists?site_id='. absint($this->getSiteId()). '&integration_id='. absint($integrationId));
+      if (is_wp_error($request) || wp_remote_retrieve_response_code($request) != 200) {
+        return new WP_Error('constantcontact_lists', 'Could not load Constant Contact lists.');
+      }
+      $body = json_decode(wp_remote_retrieve_body($request), true);
+      if (!is_array($body) || empty($body['success']) || !isset($body['lists']) || !is_array($body['lists'])) {
+        return new WP_Error('constantcontact_lists', 'Could not load Constant Contact lists.');
+      }
+      $lists = array();
+      foreach ($body['lists'] as $list) {
+        if (isset($list['id'], $list['name'])) { $lists[] = array('id' => (string) $list['id'], 'name' => (string) $list['name']); }
+      }
+      return $lists;
+    }
+
+    /** MM-3892: the list new subscribers go to, saved on the MailMunch v3 connection. True or a WP_Error. */
+    function activateConstantContactV3List($integrationId, $listId) {
+      $this->requestType = 'post';
+      $request = $this->ping('/wordpress/integrations/constantcontact/activate_list', array(
+        'site_id' => absint($this->getSiteId()),
+        'integration_id' => absint($integrationId),
+        'list_id' => $listId,
+      ));
+      $this->requestType = 'get';
+      if (is_wp_error($request) || wp_remote_retrieve_response_code($request) != 200) {
+        return new WP_Error('constantcontact_list', 'Could not save the Constant Contact list.');
+      }
+      return true;
+    }
+
+    /**
      * MM-3766: ids of the landing pages that belong to the connected MailMunch site,
      * or WP_Error when MailMunch can't be asked.
      */
@@ -520,6 +583,7 @@
       self::forgetLandingPageIds();
       delete_option($this->getPrefix(). 'site_id');
       delete_option($this->getPrefix(). 'constantcontact_access_token');
+      delete_option($this->getPrefix(). 'constantcontact_integration_id');
       delete_option($this->getPrefix(). 'constantcontact_list_id');
     }
     

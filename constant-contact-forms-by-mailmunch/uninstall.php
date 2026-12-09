@@ -33,6 +33,7 @@ if ( ! defined( 'WP_UNINSTALL_PLUGIN' ) ) {
 delete_option('cc_mm_user_token');
 delete_option('cc_mm_site_id');
 delete_option('cc_mm_constantcontact_access_token');
+delete_option('cc_mm_constantcontact_integration_id');
 delete_option('cc_mm_constantcontact_list_id');
 delete_option('cc_mm_skip_onboarding');
 delete_option('cc_mm_activation_redirect');

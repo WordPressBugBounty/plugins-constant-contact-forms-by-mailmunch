@@ -32,10 +32,14 @@
   var nonces = mailmunch_nonces;
 
 	$(function() {
+	 	// MM-3892: one pop-up window per click, centred on this window, brought to the front.
 	 	$("#connect-constantcontact").click(function() {
 	 		var width = 500;
 	 		var height = 600;
-	 		window.open($(this).attr("href"), "MailMunchIntegration", "top="+ (($(window).height()/2)-(height/2)) +", left="+ (($(window).width()/2)-(width/2)) +", width="+width+", height="+height);
+	 		var left = Math.max(0, Math.round((window.screenX || 0) + ((window.outerWidth || width) - width) / 2));
+	 		var top = Math.max(0, Math.round((window.screenY || 0) + ((window.outerHeight || height) - height) / 2));
+	 		var popup = window.open($(this).attr("href"), "MailMunchIntegration", "popup=yes,width=" + width + ",height=" + height + ",left=" + left + ",top=" + top);
+	 		if (popup) { try { popup.focus(); } catch (e) {} }
 	 		return false;
 	 	});
 

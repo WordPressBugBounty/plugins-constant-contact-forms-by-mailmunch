@@ -90,6 +90,18 @@
   margin: 10px auto;
 }
 
+/* MM-3892: waiting / error text under the Connect button */
+.constantcontact-connect-status {
+  max-width: 420px;
+  margin: 5px auto 0;
+  text-align: center;
+  color: #646970;
+}
+
+.constantcontact-connect-status.is-error {
+  color: #b32d2e;
+}
+
 .video-trigger img {
   width: 100%;
   max-width: 100%;

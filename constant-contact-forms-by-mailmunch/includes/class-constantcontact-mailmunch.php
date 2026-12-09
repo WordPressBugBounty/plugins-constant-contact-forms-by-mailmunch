@@ -23,7 +23,7 @@ define( 'CONSTANTCONTACT_MAILMUNCH_SLUG', "constantcontact-mailmunch" );
 define( 'CONSTANTCONTACT_MAILMUNCH_PREFIX', 'cc_mm' );
 define( 'CONSTANTCONTACT_MAILMUNCH_POST_TYPE', 'mailmunch_page' );
 define( 'CONSTANTCONTACT_MAILMUNCH_PLUGIN_DIRECTORY', 'constant-contact-forms-by-mailmunch' );
-define( 'CONSTANTCONTACT_MAILMUNCH_VERSION', '2.1.12' );
+define( 'CONSTANTCONTACT_MAILMUNCH_VERSION', '2.1.13' );
 
 /**
  * The core plugin class.
@@ -222,6 +222,7 @@ class Constantcontact_Mailmunch {
 		$this->loader->add_action( 'wp_ajax_delete_widget', $plugin_admin, 'delete_widget' );
 		$this->loader->add_action( 'wp_ajax_delete_email', $plugin_admin, 'delete_email' );
 		$this->loader->add_action( 'wp_ajax_change_email_status', $plugin_admin, 'change_email_status' );
+		$this->loader->add_action( 'wp_ajax_constantcontact_mailmunch_poll_token', $plugin_admin, 'poll_constantcontact_token' );
 		
 		// Dashboard
 		$this->loader->add_action( 'wp_dashboard_setup', $plugin_admin, 'dashboard_setup' );

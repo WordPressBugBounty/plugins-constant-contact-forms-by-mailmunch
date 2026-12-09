@@ -3,7 +3,7 @@ Contributors: mailmunch, lizgannes
 Tags: constant contact, signup forms, newsletter, subscribe, email marketing
 Requires at least: 3.0.1
 Tested up to: 7.0
-Stable tag: 2.1.12
+Stable tag: 2.1.13
 License: GPLv2 or later
 License URI: http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -126,6 +126,11 @@ Why people use Constant Contact
 7. Another Constant Contact connected example from a user site
 
 == Changelog ==
+
+= 2.1.13 - Dec 9, 2026 =
+* Fix: connecting to Constant Contact now completes, including when you sign in with Google or the sign-in window can't talk back to WordPress
+* Fix: connecting uses Constant Contact's current sign-in, so signing in with your Constant Contact password comes back to WordPress instead of opening your Constant Contact dashboard
+* Fix: Connect to Constant Contact opens one sign-in pop-up each time (it opened twice, sometimes as a new tab)
 
 = 2.1.12 - Dec 2, 2026 =
 * Security: the plugin now sends its MailMunch login token in a request header, never in a web address, and the Connect button opens with a one-use code

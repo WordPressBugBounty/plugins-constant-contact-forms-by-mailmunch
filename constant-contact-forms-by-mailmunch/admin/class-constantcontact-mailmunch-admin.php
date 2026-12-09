@@ -108,14 +108,12 @@ class Constantcontact_Mailmunch_Admin {
 		 * class.
 		 */
 
-		wp_enqueue_script( $this->plugin_name, plugin_dir_url( __FILE__ ) . 'js/constantcontact-mailmunch-admin.js', array( 'jquery' ), $this->version, false );
-
-		// Register the new script
-		wp_register_script( 'mailchimp_mailmunch_script', plugin_dir_url( __FILE__ ) . 'js/constantcontact-mailmunch-admin.js', array( 'jquery' ), $this->version, false );
-		// enqueue it
-    wp_enqueue_script( 'mailchimp_mailmunch_script' );
+		// MM-3892: loaded once, under this plugin's own handle. It used to be enqueued twice (the second time under
+		// 'mailchimp_mailmunch_script', a handle the other MailMunch plugins use too), so every Connect click opened
+		// the sign-in window twice — sometimes as a pop-up, sometimes as a tab.
+		wp_enqueue_script( 'constantcontact-mailmunch-admin', plugin_dir_url( __FILE__ ) . 'js/constantcontact-mailmunch-admin.js', array( 'jquery' ), CONSTANTCONTACT_MAILMUNCH_VERSION, false );
 		// localize it for ajax calls
-		wp_localize_script( 'mailchimp_mailmunch_script', 'mailmunch_nonces', array(
+		wp_localize_script( 'constantcontact-mailmunch-admin', 'mailmunch_nonces', array(
 			'delete_widget' => wp_create_nonce('mailmunch_delete_widget'),
 			'change_email_status' => wp_create_nonce('mailmunch_change_email_status'),
 			'delete_email' => wp_create_nonce('mailmunch_delete_email'),
@@ -123,6 +121,53 @@ class Constantcontact_Mailmunch_Admin {
 			'sign_up' => wp_create_nonce('mailmunch_sign_up'),
 		));
 
+		// MM-3892: finishes the Constant Contact connection when the sign-in pop-up can't post back to this page.
+		// Its own handle and global, so the other MailMunch plugins' shared handle/nonces can't clash with it.
+		wp_enqueue_script( 'constantcontact-mailmunch-connect', plugin_dir_url( __FILE__ ) . 'js/constantcontact-mailmunch-connect.js', array( 'jquery' ), CONSTANTCONTACT_MAILMUNCH_VERSION, false );
+		wp_localize_script( 'constantcontact-mailmunch-connect', 'constantcontactMailmunchConnect', array(
+			'ajaxUrl'      => admin_url( 'admin-ajax.php' ),
+			'action'       => 'constantcontact_mailmunch_poll_token',
+			'nonce'        => wp_create_nonce( 'constantcontact_mailmunch_poll_token' ),
+			'intervalMs'   => 3000,   // every 3 s ...
+			'timeoutMs'    => 600000, // ... for 10 min, the time MailMunch keeps the token for us
+			'connectedUrl' => admin_url( 'admin.php?page=' . CONSTANTCONTACT_MAILMUNCH_SLUG ),
+		));
+
+	}
+
+	/**
+	 * MM-3892: asked every few seconds by constantcontact-mailmunch-connect.js after Connect is clicked. When the pop-up
+	 * can't post the Constant Contact token back (Google / Constant Contact sign-in pages cut the link to this window),
+	 * MailMunch keeps it for 10 minutes; this fetches it server to server and saves it. The token never reaches the browser.
+	 */
+	public function poll_constantcontact_token() {
+		if ( ! isset( $_POST['nonce'] )
+			|| ! wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['nonce'] ) ), 'constantcontact_mailmunch_poll_token' )
+			|| ! current_user_can( 'manage_options' ) ) {
+			wp_send_json_error( array( 'error' => 'Permission denied.' ), 403 );
+		}
+
+		$connection = ConstantContact_Mailmunch_Api::fetchConstantContactConnection();
+		if ( is_wp_error( $connection ) ) {
+			if ( 'mailmunch_unauthorized' === $connection->get_error_code() ) {
+				wp_send_json_error( array( 'error' => 'mailmunch_unauthorized' ), 401 );
+			}
+			wp_send_json_error( array( 'error' => 'mailmunch_unavailable' ), 502 );
+		}
+		if ( empty( $connection ) ) {
+			wp_send_json_success( array( 'connected' => false ) );
+		}
+
+		if ( isset( $connection['integration_id'] ) ) {
+			// v3: only accept a connection made for this WordPress site's MailMunch site.
+			if ( absint( get_option( CONSTANTCONTACT_MAILMUNCH_PREFIX . '_site_id' ) ) !== $connection['site_id'] ) {
+				wp_send_json_success( array( 'connected' => false ) );
+			}
+			update_option( CONSTANTCONTACT_MAILMUNCH_PREFIX . '_constantcontact_integration_id', $connection['integration_id'] );
+		} else {
+			update_option( CONSTANTCONTACT_MAILMUNCH_PREFIX . '_constantcontact_access_token', sanitize_text_field( $connection['access_token'] ) );
+		}
+		wp_send_json_success( array( 'connected' => true ) );
 	}
 
 	public function sign_up() {
@@ -335,10 +380,38 @@ class Constantcontact_Mailmunch_Admin {
 		}
 
 		$ccAccessToken = get_option($this->mailmunch_api->getPrefix() . 'constantcontact_access_token');
+		$ccIntegrationId = get_option($this->mailmunch_api->getPrefix() . 'constantcontact_integration_id'); // MM-3892: v3
 		$ccListId = get_option($this->mailmunch_api->getPrefix() . 'constantcontact_list_id');
 
-		if (!empty($ccAccessToken)) {
+		// MM-3892: the pop-up posts the Constant Contact token to ?step=integrate without the skip_onboarding nonce, so
+		// that step was ignored, the page fell back to "connect" and the token was never saved. A nonce-checked post goes
+		// to the integrate step, which checks the nonce again before saving.
+		if (
+			( isset( $_POST['access_token'] ) || isset( $_POST['integration_id'] ) ) &&
+			isset( $_POST['constantcontact_mailmunch_form_nonce'] ) &&
+			wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['constantcontact_mailmunch_form_nonce'] ) ), 'constantcontact_mailmunch_form_action' ) &&
+			current_user_can( 'manage_options' )
+		) {
 			$step = 'integrate';
+		}
+
+		if (!empty($ccAccessToken) || !empty($ccIntegrationId)) {
+			$step = 'integrate';
+		}
+
+		// MM-3892: same for the list form (posted to ?step=final without that nonce): a nonce-checked list choice goes to the
+		// final step, which checks the nonce again, saves the list and creates the MailMunch connection. Before this the
+		// page fell back to the list step and the list was never saved.
+		if (
+			isset( $_POST['list_id'] ) &&
+			( ! empty( $ccAccessToken ) || ! empty( $ccIntegrationId ) ) &&
+			(
+				( isset( $_POST['mailmunch_choose_list_nonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['mailmunch_choose_list_nonce'] ) ), 'mailmunch_choose_list' ) ) ||
+				( isset( $_POST['_wpnonce'] ) && wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['_wpnonce'] ) ), 'mailmunch_list_id' ) )
+			) &&
+			current_user_can( 'manage_options' )
+		) {
+			$step = '';
 		}
 
 		if (!empty($ccListId)) {
@@ -396,7 +469,8 @@ class Constantcontact_Mailmunch_Admin {
 		if ( empty( $code ) ) {
 			wp_die( esc_html__( 'Could not reach MailMunch. Please close this window and try again.' ), 502 );
 		}
-		wp_redirect( CONSTANTCONTACT_MAILMUNCH_HOME_URL . '/wordpress/integrations/constantcontact/new?otc=' . rawurlencode( $code ) );
+		// MM-3892: v=3 asks MailMunch for Constant Contact's current (v3) sign-in for this site; MailMunch keeps the tokens.
+		wp_redirect( CONSTANTCONTACT_MAILMUNCH_HOME_URL . '/wordpress/integrations/constantcontact/new?otc=' . rawurlencode( $code ) . '&v=3&site_id=' . absint( $this->mailmunch_api->getSiteId() ) );
 		exit;
 	}
 
@@ -501,22 +575,41 @@ class Constantcontact_Mailmunch_Admin {
 
 			case 'integrate':
 				$var = $this->mailmunch_api->getPrefix(). 'constantcontact_access_token';
-				if ( isset( $_POST['access_token'] ) ) {
+				$integrationVar = $this->mailmunch_api->getPrefix(). 'constantcontact_integration_id'; // MM-3892: v3
+				if ( isset( $_POST['access_token'] ) || isset( $_POST['integration_id'] ) ) {
 					if (
 						isset( $_POST['constantcontact_mailmunch_form_nonce'] ) &&
 						wp_verify_nonce( sanitize_text_field( wp_unslash( $_POST['constantcontact_mailmunch_form_nonce'] ) ), 'constantcontact_mailmunch_form_action' ) &&
 						current_user_can( 'manage_options' )
 					) {
-						update_option( $var, sanitize_text_field( wp_unslash( $_POST['access_token'] ) ) );
+						if ( ! empty( $_POST['integration_id'] ) ) {
+							update_option( $integrationVar, absint( $_POST['integration_id'] ) );
+						} elseif ( ! empty( $_POST['access_token'] ) ) {
+							update_option( $var, sanitize_text_field( wp_unslash( $_POST['access_token'] ) ) );
+						}
+						// MM-3892: MailMunch also kept this connection for polling; take it now so a later reconnect within
+						// 10 minutes can't pick up this old one. Nothing to do with the result.
+						ConstantContact_Mailmunch_Api::fetchConstantContactConnection();
 					}
-				} else if (!get_option($this->mailmunch_api->getPrefix(). 'constantcontact_access_token') || !current_user_can('manage_options')) {
+				}
+				if ( ( ! get_option( $var ) && ! get_option( $integrationVar ) ) || ! current_user_can( 'manage_options' ) ) {
 					echo '<script>window.location.href="admin.php?page=constantcontact-mailmunch";</script>';
 					exit;
 				}
 
-				require_once plugin_dir_path( dirname( __FILE__ ) ) . 'includes/constantcontact_api.php';
-				$constantcontactApi = new ConstantcontactApi(get_option($var));
-				$lists = $constantcontactApi->getLists();
+				$listsError = false;
+				if ( get_option( $integrationVar ) ) {
+					// MM-3892: v3 — MailMunch holds the Constant Contact tokens and reads the lists.
+					$lists = $this->mailmunch_api->constantContactV3Lists( get_option( $integrationVar ) );
+					if ( is_wp_error( $lists ) ) {
+						$listsError = true;
+						$lists = array();
+					}
+				} else {
+					require_once plugin_dir_path( dirname( __FILE__ ) ) . 'includes/constantcontact_api.php';
+					$constantcontactApi = new ConstantcontactApi(get_option($var));
+					$lists = $constantcontactApi->getLists();
+				}
 				require_once(plugin_dir_path( __FILE__ ) . 'partials/constantcontact-mailmunch-integrate.php');
 			break;
 
@@ -537,10 +630,22 @@ class Constantcontact_Mailmunch_Admin {
 					&& current_user_can( 'manage_options' )
 				) {
 					$list_id = sanitize_text_field( wp_unslash( $_POST['list_id'] ) );
-					update_option( $this->mailmunch_api->getPrefix() . 'constantcontact_list_id', $list_id );
-					$accessToken = get_option( $this->mailmunch_api->getPrefix() . 'constantcontact_access_token' );
+					$integrationId = get_option( $this->mailmunch_api->getPrefix() . 'constantcontact_integration_id' );
+					if ( ! empty( $integrationId ) ) {
+						// MM-3892: v3 — the list is saved on MailMunch's connection. If that fails the list isn't kept here,
+						// so the next visit shows the list step again.
+						$saved = $this->mailmunch_api->activateConstantContactV3List( $integrationId, $list_id );
+						if ( is_wp_error( $saved ) ) {
+							echo '<div class="notice notice-error"><p>' . esc_html__( "We couldn't save your Constant Contact list. Reload this page to choose it again.", 'constant-contact-forms-by-mailmunch' ) . '</p></div>';
+						} else {
+							update_option( $this->mailmunch_api->getPrefix() . 'constantcontact_list_id', $list_id );
+						}
+					} else {
+						update_option( $this->mailmunch_api->getPrefix() . 'constantcontact_list_id', $list_id );
+						$accessToken = get_option( $this->mailmunch_api->getPrefix() . 'constantcontact_access_token' );
 
-					$this->mailmunch_api->createIntegration( $accessToken, $list_id );
+						$this->mailmunch_api->createIntegration( $accessToken, $list_id );
+					}
 				}
 				$currentStep = 'forms';
 				require_once(plugin_dir_path( __FILE__ ) . 'partials/constantcontact-mailmunch-tabs.php');

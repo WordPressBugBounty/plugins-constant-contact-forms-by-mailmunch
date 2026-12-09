@@ -40,7 +40,11 @@
                 </form>
                 <?php } else { ?>
                 <img src="<?php echo plugins_url( 'img/warning.png', dirname(__FILE__) ) ?>" />
+                <?php if ( ! empty( $listsError ) ) { // MM-3892 ?>
+                <div class="warning"><?php esc_html_e( "We couldn't load your Constant Contact lists. Refresh this page to try again.", 'constant-contact-forms-by-mailmunch' ); ?></div>
+                <?php } else { ?>
                 <div class="warning">You do not have a list on Constant Contact. Please create one and refresh this page.</div>
+                <?php } ?>
                 <?php } ?>
 
               <div class="skip-link-container">
